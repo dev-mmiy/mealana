@@ -1,17 +1,24 @@
 """
 栄養成分計算モジュール
 食材名から栄養成分を計算します
+データベースから読み込むか、フォールバックとして辞書を使用
 """
 
-from typing import List
+from typing import List, Optional
 from models import Ingredient
+from sqlalchemy.orm import Session
+from db_models import Ingredient as DBIngredient
 
 
 class NutritionCalculator:
     """栄養成分を計算するクラス"""
     
-    # 食品成分データベース（簡易版）
-    # 実際のアプリケーションでは、より詳細なデータベースを使用することを推奨
+    def __init__(self, db: Optional[Session] = None):
+        """データベースセッションを設定（オプション）"""
+        self.db = db
+    
+    # フォールバック用の食品成分データベース（簡易版）
+    # データベースが利用できない場合に使用
     FOOD_DATABASE = {
         # 主食
         "ご飯": {"calories": 168, "protein": 2.5, "fat": 0.3, "carbohydrate": 37.1, "fiber": 0.3, "sodium": 1, "unit": "100g"},
@@ -91,7 +98,48 @@ class NutritionCalculator:
             return value * 100
     
     def find_food_in_database(self, ingredient_name: str) -> dict:
-        """食材名からデータベースを検索"""
+        """食材名からデータベースを検索（DB優先、フォールバックは辞書）"""
+        # データベースが利用可能な場合はDBから検索
+        if self.db:
+            try:
+                # 完全一致で検索
+                db_ingredient = self.db.query(DBIngredient).filter(
+                    DBIngredient.name == ingredient_name,
+                    DBIngredient.is_active == True
+                ).first()
+                
+                if db_ingredient and db_ingredient.nutrition:
+                    return {
+                        "calories": float(db_ingredient.nutrition.calories),
+                        "protein": float(db_ingredient.nutrition.protein),
+                        "fat": float(db_ingredient.nutrition.fat),
+                        "carbohydrate": float(db_ingredient.nutrition.carbohydrate),
+                        "fiber": float(db_ingredient.nutrition.fiber),
+                        "sodium": float(db_ingredient.nutrition.sodium),
+                        "unit": db_ingredient.unit
+                    }
+                
+                # 部分一致で検索
+                db_ingredient = self.db.query(DBIngredient).filter(
+                    DBIngredient.name.contains(ingredient_name),
+                    DBIngredient.is_active == True
+                ).first()
+                
+                if db_ingredient and db_ingredient.nutrition:
+                    return {
+                        "calories": float(db_ingredient.nutrition.calories),
+                        "protein": float(db_ingredient.nutrition.protein),
+                        "fat": float(db_ingredient.nutrition.fat),
+                        "carbohydrate": float(db_ingredient.nutrition.carbohydrate),
+                        "fiber": float(db_ingredient.nutrition.fiber),
+                        "sodium": float(db_ingredient.nutrition.sodium),
+                        "unit": db_ingredient.unit
+                    }
+            except Exception as e:
+                print(f"データベース検索エラー: {str(e)}")
+                # エラー時はフォールバックに続行
+        
+        # フォールバック: 辞書から検索
         # 完全一致
         if ingredient_name in self.FOOD_DATABASE:
             return self.FOOD_DATABASE[ingredient_name]

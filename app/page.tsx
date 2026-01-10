@@ -1,8 +1,11 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import ImageUpload from "@/components/ImageUpload";
 import NutritionResult from "@/components/NutritionResult";
+import ProcessingMethodBadge from "@/components/ProcessingMethodBadge";
+import ProcessingMethodSelector, { ProcessingMethod } from "@/components/ProcessingMethodSelector";
+import { IntelligentRouter, ProcessingResult } from "@/lib/ml/router";
 
 export interface IngredientNutrition {
   calories: number;
@@ -40,32 +43,37 @@ export interface NutritionInfo {
   debug?: DebugInfo | null;
 }
 
+// 開発モードの設定（環境変数で制御）
+// NEXT_PUBLIC_DEV_MODE=true の場合のみ表示
+const DEV_MODE_ENABLED = process.env.NEXT_PUBLIC_DEV_MODE === 'true';
+
 export default function Home() {
   const [nutritionInfo, setNutritionInfo] = useState<NutritionInfo | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [processingResult, setProcessingResult] = useState<ProcessingResult | null>(null);
+  const [selectedMethod, setSelectedMethod] = useState<ProcessingMethod>('auto');
+  const [router] = useState(() => new IntelligentRouter());
 
   const handleImageUpload = async (file: File) => {
     setLoading(true);
     setError(null);
     setNutritionInfo(null);
+    setProcessingResult(null);
 
     try {
-      const formData = new FormData();
-      formData.append("image", file);
+      // インテリジェントルーティングを使用
+      const userPreferences = {
+        explicitChoice: selectedMethod === 'auto' ? undefined : selectedMethod,
+      };
+      
+      const result: ProcessingResult = await router.process(file, userPreferences);
 
-      const apiUrl = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
-      const response = await fetch(`${apiUrl}/api/analyze`, {
-        method: "POST",
-        body: formData,
-      });
+      // 処理結果を記録
+      setProcessingResult(result);
 
-      if (!response.ok) {
-        throw new Error("分析に失敗しました");
-      }
-
-      const data = await response.json();
-      setNutritionInfo(data);
+      // 結果を設定
+      setNutritionInfo(result.result);
     } catch (err) {
       setError(err instanceof Error ? err.message : "エラーが発生しました");
     } finally {
@@ -86,6 +94,20 @@ export default function Home() {
 
           <div className="bg-white dark:bg-gray-800 rounded-lg shadow-lg p-6 mb-6">
             <ImageUpload onUpload={handleImageUpload} loading={loading} />
+            <ProcessingMethodSelector
+              value={selectedMethod}
+              onChange={setSelectedMethod}
+              enabled={DEV_MODE_ENABLED}
+            />
+            {processingResult && (
+              <div className="mt-4">
+                <ProcessingMethodBadge
+                  method={processingResult.source}
+                  reason={processingResult.decision.reason}
+                  processingTime={processingResult.processingTime}
+                />
+              </div>
+            )}
           </div>
 
           {error && (

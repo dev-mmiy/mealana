@@ -1,13 +1,20 @@
 import os
 import io
 from typing import List, Tuple
-from fastapi import FastAPI, File, UploadFile, HTTPException
+from fastapi import FastAPI, File, UploadFile, HTTPException, Depends
+from sqlalchemy.orm import Session
 from fastapi.middleware.cors import CORSMiddleware
 from dotenv import load_dotenv
 import google.generativeai as genai
 from PIL import Image
-from models import Ingredient, NutritionResponse, MealAnalysis, IngredientNutrition, DebugInfo
+from models import (
+    Ingredient, NutritionResponse, MealAnalysis, IngredientNutrition, DebugInfo,
+    IngredientNameRequest, IngredientNutritionResponse
+)
 from nutrition_calculator import NutritionCalculator
+from admin_api import router as admin_router
+from nutrition_api import router as nutrition_router
+from database import get_db
 
 load_dotenv()
 
@@ -16,11 +23,22 @@ app = FastAPI(title="Mealana API")
 # CORS設定
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:3000", "http://127.0.0.1:3000"],
+    allow_origins=[
+        "http://localhost:3000",
+        "http://127.0.0.1:3000",
+        "http://localhost:3001",  # 管理画面
+        "http://127.0.0.1:3001",  # 管理画面
+    ],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+# 管理画面用APIを追加
+app.include_router(admin_router)
+
+# 栄養成分取得APIを追加
+app.include_router(nutrition_router)
 
 # Gemini APIキーの設定
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
@@ -77,8 +95,10 @@ else:
     gemini_model = None
     print("警告: GEMINI_API_KEYが設定されていません。環境変数を確認してください。")
 
-# 栄養成分計算機の初期化
-nutrition_calculator = NutritionCalculator()
+# 栄養成分計算機の初期化（データベースセッションはリクエストごとに設定）
+def get_nutrition_calculator(db=None):
+    """栄養成分計算機を取得（データベースセッション付き）"""
+    return NutritionCalculator(db=db)
 
 
 def load_image_from_file(image_file) -> Image.Image:
@@ -333,7 +353,7 @@ async def root():
 
 
 @app.post("/api/analyze", response_model=NutritionResponse)
-async def analyze_meal(image: UploadFile = File(...)):
+async def analyze_meal(image: UploadFile = File(...), db: Session = Depends(get_db)):
     """
     食事の写真をアップロードして、メニュー名、食材、推定量、栄養成分を判定する
     """
@@ -366,7 +386,8 @@ async def analyze_meal(image: UploadFile = File(...)):
                 total_sodium += ingredient.nutrition.sodium
             else:
                 # 栄養成分が取得できていない場合は計算機で補完
-                nutrition = nutrition_calculator.calculate_nutrition([ingredient])
+                calculator = NutritionCalculator(db=db)
+                nutrition = calculator.calculate_nutrition([ingredient])
                 total_calories += nutrition["calories"]
                 total_protein += nutrition["protein"]
                 total_fat += nutrition["fat"]

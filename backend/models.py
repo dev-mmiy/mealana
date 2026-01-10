@@ -1,9 +1,12 @@
-from typing import Optional
+"""
+Pydanticモデル定義
+"""
+from typing import List, Optional
 from pydantic import BaseModel
 
 
 class IngredientNutrition(BaseModel):
-    """各食材の栄養成分"""
+    """食材の栄養成分"""
     calories: float
     protein: float
     fat: float
@@ -13,6 +16,7 @@ class IngredientNutrition(BaseModel):
 
 
 class Ingredient(BaseModel):
+    """食材情報"""
     name: str
     amount: Optional[str] = None
     confidence: float
@@ -20,21 +24,13 @@ class Ingredient(BaseModel):
 
 
 class MealAnalysis(BaseModel):
-    """食事分析結果（Gemini APIからのレスポンス）"""
-    menu_name: Optional[str] = None  # メニュー名（例: カレー、ハンバーグなど）
-    ingredients: list[Ingredient]
-
-
-class DebugInfo(BaseModel):
-    """デバッグ情報"""
-    request_prompt: Optional[str] = None
-    response_content: Optional[str] = None
-    response_preview: Optional[str] = None  # 最初の500文字
-    parse_success: bool = False
-    error_message: Optional[str] = None
+    """食事分析結果"""
+    menu_name: Optional[str] = None
+    ingredients: List[Ingredient]
 
 
 class NutritionResponse(BaseModel):
+    """栄養成分レスポンス"""
     menu_name: Optional[str] = None
     calories: float
     protein: float
@@ -42,6 +38,28 @@ class NutritionResponse(BaseModel):
     carbohydrate: float
     fiber: float
     sodium: float
-    ingredients: list[Ingredient]
-    debug: Optional[DebugInfo] = None
+    ingredients: List[Ingredient]
+    debug: Optional['DebugInfo'] = None
 
+
+class DebugInfo(BaseModel):
+    """デバッグ情報"""
+    request_prompt: Optional[str] = None
+    response_content: Optional[str] = None
+    response_preview: Optional[str] = None
+    parse_success: bool
+    error_message: Optional[str] = None
+
+
+class IngredientNameRequest(BaseModel):
+    """食材名リストリクエスト"""
+    ingredient_names: List[str]
+
+
+class IngredientNutritionResponse(BaseModel):
+    """食材栄養成分レスポンス"""
+    ingredients: List[Ingredient]
+
+
+# 循環参照を解決
+NutritionResponse.model_rebuild()
